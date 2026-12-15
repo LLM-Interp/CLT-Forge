@@ -619,15 +619,17 @@ def _load_full_sharded_clt(path: Union[str, Path], device: str = "cpu") -> "CLT"
     )
     full_sd["estimated_norm_scaling_factor_in"] = shards[0].estimated_norm_scaling_factor_in
     full_sd["estimated_norm_scaling_factor_out"] = shards[0].estimated_norm_scaling_factor_out
+    full_sd["feature_count"] = torch.cat(
+        [s.feature_count for s in shards], dim=1
+    )
 
-    if hasattr(shards[0], "l_idx"):
-        full_sd["l_idx"] = shards[0].l_idx
-        full_sd["k_idx"] = shards[0].k_idx
+    # l_idx / k_idx are non-persistent buffers rebuilt in __init__
+    if hasattr(shards[0], "layer_mask"):
         full_sd["layer_mask"] = shards[0].layer_mask
 
     # Build full model
     cfg_dict["device"] = device
-    cfg_dict["is_sharded"] = False
+    cfg_dict["feature_sharding"] = False
     cfg = CLTConfig.from_dict(cfg_dict)
 
     clt = CLT(cfg)
