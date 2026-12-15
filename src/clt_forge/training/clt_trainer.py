@@ -182,7 +182,7 @@ class CLTTrainer():
             *tokens_part, acts_in, acts_out = next(act_iter)
 
             if self.cfg.debug and self.cfg.is_sharded:
-                self.check_activations_across_ranks_are_equal()
+                self.check_activations_across_ranks_are_equal(acts_in)
 
             loss_metrics = self._compute_training_step_loss(
                 acts_in,
