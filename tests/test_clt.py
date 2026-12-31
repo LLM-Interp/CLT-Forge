@@ -200,6 +200,32 @@ def test_clt_save_and_load_from_pretrained(clt: CLT, tmp_path: Path) -> None:
     acts_out_2 = clt_loaded.forward_eval(acts_in)
     assert torch.allclose(acts_out_1, acts_out_2)
 
+def test_load_from_pretrained_feature_sharded(cfg: CLTTrainingRunnerConfig, tmp_path: Path) -> None:
+    world_size = 2
+    clt_config = cfg.create_sub_config(CLTConfig, n_layers=2, feature_sharding=True)
+    shards = [CLT(clt_config, rank=r, world_size=world_size) for r in range(world_size)]
+    for r, shard in enumerate(shards):
+        shard.feature_count.fill_(r + 1)
+        shard.save_model(str(tmp_path), save_cfg=(r == 0), rank=r)
+
+    clt_loaded = CLT.load_from_pretrained(tmp_path, device="cpu")
+
+    assert not clt_loaded.cfg.is_sharded
+    assert clt_loaded.W_enc.shape[-1] == clt_config.d_latent
+    assert torch.equal(
+        clt_loaded.feature_count,
+        torch.cat([s.feature_count for s in shards], dim=1),
+    )
+
+    # merged encode matches the concatenated shard encodes
+    acts_in = torch.randn(10, 2, clt_config.d_in)
+    feat_full, _ = clt_loaded.encode(acts_in)
+    feat_shards = torch.cat([s.encode(acts_in)[0] for s in shards], dim=-1)
+    assert torch.allclose(feat_full, feat_shards)
+
+    # merged model decodes without a process group
+    assert clt_loaded.forward_eval(acts_in).shape == acts_in.shape
+
 def test_set_decoder_norm_to_unit_norm(clt: CLT):
     with torch.no_grad():
         clt.set_decoder_norm_to_unit_norm()
